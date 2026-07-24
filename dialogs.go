@@ -67,18 +67,23 @@ func (fm *FileManager) showProperties(path string) {
 
 	scroll := container.NewVScroll(content)
 	wrapper := container.NewGridWrap(fyne.NewSize(650, 450), scroll)
-	dialog.ShowCustom("Properties", "Close", wrapper, fm.window)
+	keyed := newDialogKeyHandler(wrapper, func() { fm.dismissDialog() })
+	d := dialog.NewCustom("Properties", "Close", keyed, fm.window)
+	fm.currentDialog = d
+	d.SetOnClosed(func() { fm.currentDialog = nil })
+	d.Show()
 }
 
 func (fm *FileManager) showNewFolderDialog() {
-	entry := widget.NewEntry()
+	entry := newSearchEntry(func() { fm.dismissDialog() })
 	entry.SetPlaceHolder("New Folder")
 
-	dialog.ShowForm("New Folder", "Create", "Cancel",
+	d := dialog.NewForm("New Folder", "Create", "Cancel",
 		[]*widget.FormItem{
 			widget.NewFormItem("Name", entry),
 		},
 		func(ok bool) {
+			fm.currentDialog = nil
 			if !ok || entry.Text == "" {
 				return
 			}
@@ -91,17 +96,22 @@ func (fm *FileManager) showNewFolderDialog() {
 		},
 		fm.window,
 	)
+	fm.currentDialog = d
+	d.SetOnClosed(func() { fm.currentDialog = nil })
+	d.Show()
+	fm.window.Canvas().Focus(entry)
 }
 
 func (fm *FileManager) showNewFileDialog() {
-	entry := widget.NewEntry()
+	entry := newSearchEntry(func() { fm.dismissDialog() })
 	entry.SetPlaceHolder("New File.txt")
 
-	dialog.ShowForm("New File", "Create", "Cancel",
+	d := dialog.NewForm("New File", "Create", "Cancel",
 		[]*widget.FormItem{
 			widget.NewFormItem("Name", entry),
 		},
 		func(ok bool) {
+			fm.currentDialog = nil
 			if !ok || entry.Text == "" {
 				return
 			}
@@ -114,6 +124,10 @@ func (fm *FileManager) showNewFileDialog() {
 		},
 		fm.window,
 	)
+	fm.currentDialog = d
+	d.SetOnClosed(func() { fm.currentDialog = nil })
+	d.Show()
+	fm.window.Canvas().Focus(entry)
 }
 
 func (fm *FileManager) showBulkRename() {
@@ -189,8 +203,10 @@ func (fm *FileManager) showBulkRename() {
 
 	scroll := container.NewVScroll(content)
 	wrapper := container.NewGridWrap(fyne.NewSize(650, 500), scroll)
-	dialog.ShowCustomConfirm("Bulk Rename", "Rename", "Cancel", wrapper,
+	keyed := newDialogKeyHandler(wrapper, func() { fm.dismissDialog() })
+	d := dialog.NewCustomConfirm("Bulk Rename", "Rename", "Cancel", keyed,
 		func(ok bool) {
+			fm.currentDialog = nil
 			if !ok {
 				return
 			}
@@ -214,6 +230,9 @@ func (fm *FileManager) showBulkRename() {
 		},
 		fm.window,
 	)
+	fm.currentDialog = d
+	d.SetOnClosed(func() { fm.currentDialog = nil })
+	d.Show()
 }
 
 func computeBulkRename(name, find, replace, prefix, suffix string) string {

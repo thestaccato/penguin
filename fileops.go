@@ -92,6 +92,10 @@ func copyFile(src, dst string) error {
 }
 
 func copyDir(src, dst string) error {
+	if isPathInside(dst, src) {
+		return fmt.Errorf("cannot copy directory into itself: %s -> %s", src, dst)
+	}
+
 	srcInfo, err := os.Stat(src)
 	if err != nil {
 		return err
@@ -277,4 +281,12 @@ func getPermissionsStr(mode os.FileMode) string {
 	}
 
 	return string(perms)
+}
+
+func isPathInside(child, parent string) bool {
+	rel, err := filepath.Rel(parent, child)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

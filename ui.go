@@ -23,6 +23,7 @@ type FileManager struct {
 
 	currentPath string
 	files       []FileInfo
+	allFiles    []FileInfo
 
 	history      []string
 	historyIndex int
@@ -50,6 +51,19 @@ type FileManager struct {
 
 	statusLabel *widget.Label
 	sortLabel   *widget.Label
+	viModeLabel *widget.Label
+
+	searchEntry  *searchEntry
+	searchWrap   *fyne.Container
+	searchActive bool
+
+	cmdEntry  *searchEntry
+	cmdWrap   *fyne.Container
+	cmdActive bool
+
+	vi VIMode
+
+	currentDialog dialog.Dialog
 
 	mu sync.RWMutex
 }
@@ -113,15 +127,38 @@ func (fm *FileManager) loadFiles() {
 	fm.mu.Lock()
 	defer fm.mu.Unlock()
 	var err error
-	fm.files, err = listDirectory(fm.currentPath, fm.showHidden)
+	fm.allFiles, err = listDirectory(fm.currentPath, fm.showHidden)
 	if err != nil {
-		fm.files = nil
+		fm.allFiles = nil
 	}
-	sortFiles(fm.files, fm.sortMode, fm.sortAsc)
+	sortFiles(fm.allFiles, fm.sortMode, fm.sortAsc)
+	fm.files = fm.allFiles
 }
 
 func (fm *FileManager) BuildUI() fyne.CanvasObject {
 	toolbar := fm.buildToolbar()
+
+	fm.searchEntry = newSearchEntry(fm.hideSearch)
+	fm.searchEntry.SetPlaceHolder("Search files and folders...")
+	fm.searchEntry.OnChanged = fm.onSearchChanged
+	fm.searchEntry.OnSubmitted = func(_ string) {
+		fm.hideSearch()
+	}
+	searchCloseBtn := widget.NewButtonWithIcon("", theme.CancelIcon(), fm.hideSearch)
+	searchCloseBtn.Importance = widget.LowImportance
+	fm.searchWrap = container.NewBorder(nil, nil, nil, searchCloseBtn, container.NewPadded(fm.searchEntry))
+	fm.searchWrap.Hide()
+
+	fm.cmdEntry = newSearchEntry(fm.hideCommand)
+	fm.cmdEntry.SetPlaceHolder(":")
+	fm.cmdEntry.OnChanged = func(text string) {}
+	fm.cmdEntry.OnSubmitted = func(text string) {
+		fm.execCommand(text)
+	}
+	cmdCloseBtn := widget.NewButtonWithIcon("", theme.CancelIcon(), fm.hideCommand)
+	cmdCloseBtn.Importance = widget.LowImportance
+	fm.cmdWrap = container.NewBorder(nil, nil, nil, cmdCloseBtn, container.NewPadded(fm.cmdEntry))
+	fm.cmdWrap.Hide()
 
 	fm.fileViewWrap = container.NewMax()
 	fm.refreshFileView()
@@ -130,11 +167,14 @@ func (fm *FileManager) BuildUI() fyne.CanvasObject {
 	fm.statusLabel.Importance = widget.LowImportance
 	fm.sortLabel = widget.NewLabel("")
 	fm.sortLabel.Importance = widget.LowImportance
+	fm.viModeLabel = widget.NewLabel("")
+	fm.viModeLabel.Importance = widget.LowImportance
 
 	sortControls := fm.buildSortControls()
-	statusBar := container.NewBorder(nil, nil, sortControls, fm.statusLabel, nil)
+	statusBar := container.NewBorder(nil, nil, sortControls, fm.statusLabel, fm.viModeLabel)
 
-	return container.NewBorder(toolbar, statusBar, nil, nil, fm.fileViewWrap)
+	top := container.NewVBox(toolbar, fm.searchWrap, fm.cmdWrap)
+	return container.NewBorder(top, statusBar, nil, nil, fm.fileViewWrap)
 }
 
 func (fm *FileManager) buildToolbar() fyne.CanvasObject {
@@ -181,6 +221,16 @@ func (fm *FileManager) buildToolbar() fyne.CanvasObject {
 	refreshBtn := widget.NewButtonWithIcon("", theme.ViewRefreshIcon(), fm.RefreshView)
 	refreshBtn.Importance = widget.LowImportance
 
+	searchBtn := widget.NewButtonWithIcon("", theme.SearchIcon(), fm.showSearch)
+	searchBtn.Importance = widget.LowImportance
+
+	viBtn := widget.NewButtonWithIcon("", theme.ComputerIcon(), func() {
+		fm.vi.Toggle()
+		fm.updateVIModeLabel()
+		fm.window.Canvas().Refresh(fm.window.Content())
+	})
+	viBtn.Importance = widget.LowImportance
+
 	menuBtn := widget.NewButtonWithIcon("", theme.MenuIcon(), nil)
 	menuBtn.OnTapped = func() {
 		fm.showBackgroundMenu(menuBtn)
@@ -188,7 +238,7 @@ func (fm *FileManager) buildToolbar() fyne.CanvasObject {
 	menuBtn.Importance = widget.LowImportance
 
 	leftGroup := container.NewHBox(backBtn, forwardBtn, upBtn, homeBtn)
-	rightGroup := container.NewHBox(hiddenBtn, newFolderBtn, newFileBtn, refreshBtn, menuBtn)
+	rightGroup := container.NewHBox(hiddenBtn, newFolderBtn, newFileBtn, refreshBtn, searchBtn, viBtn, menuBtn)
 
 	return container.NewBorder(nil, nil, leftGroup, rightGroup, pathBar)
 }
@@ -336,6 +386,114 @@ func (fm *FileManager) showBreadcrumb() {
 	fm.locationWrap.Hide()
 	fm.breadcrumbWrap.Show()
 	fm.breadcrumbWrap.Refresh()
+}
+
+func (fm *FileManager) showSearch() {
+	fm.searchActive = true
+	fm.searchEntry.SetText("")
+	fm.searchWrap.Show()
+	fm.window.Canvas().Refresh(fm.window.Content())
+	fm.window.Canvas().Focus(fm.searchEntry)
+}
+
+func (fm *FileManager) hideSearch() {
+	fm.searchActive = false
+	fm.searchWrap.Hide()
+	fm.searchEntry.SetText("")
+	fm.window.Canvas().Focus(nil)
+	fm.showBreadcrumb()
+	fm.RefreshView()
+	fm.window.Canvas().Refresh(fm.window.Content())
+}
+
+func (fm *FileManager) showCommand() {
+	if fm.searchActive {
+		fm.hideSearch()
+	}
+	fm.cmdActive = true
+	fm.cmdEntry.SetText(":")
+	fm.cmdWrap.Show()
+	fm.window.Canvas().Refresh(fm.window.Content())
+	fm.window.Canvas().Focus(fm.cmdEntry)
+	// Select after the colon so user types directly
+	fm.cmdEntry.CursorRow = 0
+	fm.cmdEntry.CursorColumn = 1
+}
+
+func (fm *FileManager) hideCommand() {
+	fm.cmdActive = false
+	fm.cmdWrap.Hide()
+	fm.cmdEntry.SetText("")
+	fm.window.Canvas().Focus(nil)
+	fm.window.Canvas().Refresh(fm.window.Content())
+}
+
+func (fm *FileManager) execCommand(text string) {
+	fm.hideCommand()
+
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, ":") {
+		return
+	}
+	text = strings.TrimSpace(text[1:])
+	if text == "" {
+		return
+	}
+
+	parts := strings.Fields(text)
+	cmd := parts[0]
+
+	switch cmd {
+	case "q", "quit":
+		fm.window.Close()
+	case "e", "edit", "cd":
+		if len(parts) < 2 {
+			fm.showBreadcrumb()
+			return
+		}
+		path := expandPath(parts[1])
+		info, err := os.Stat(path)
+		if err != nil || !info.IsDir() {
+			fm.showError(fmt.Sprintf("Cannot open '%s'", parts[1]))
+			return
+		}
+		fm.navigateTo(path)
+	default:
+		// Treat as a raw path
+		path := expandPath(text)
+		info, err := os.Stat(path)
+		if err != nil || !info.IsDir() {
+			fm.showError(fmt.Sprintf("Cannot open '%s'", text))
+			return
+		}
+		fm.navigateTo(path)
+	}
+}
+
+func (fm *FileManager) onSearchChanged(query string) {
+	if query == "" {
+		fm.RefreshView()
+		return
+	}
+	fm.mu.RLock()
+	allFiles := make([]FileInfo, len(fm.allFiles))
+	copy(allFiles, fm.allFiles)
+	fm.mu.RUnlock()
+
+	q := strings.ToLower(query)
+	var matched []FileInfo
+	for _, fi := range allFiles {
+		if strings.Contains(strings.ToLower(fi.Name), q) {
+			matched = append(matched, fi)
+		}
+	}
+
+	fm.mu.Lock()
+	fm.files = matched
+	fm.mu.Unlock()
+
+	fm.refreshFileView()
+	fm.statusLabel.SetText(fmt.Sprintf("Search: %d results for \"%s\"", len(matched), query))
 }
 
 func expandPath(path string) string {
@@ -542,6 +700,10 @@ func (fm *FileManager) updateStatusBar() {
 	fm.statusLabel.SetText(text)
 }
 
+func (fm *FileManager) updateVIModeLabel() {
+	fm.viModeLabel.SetText(fm.vi.Label())
+}
+
 func (fm *FileManager) getSelectedPaths() []string {
 	fm.mu.RLock()
 	defer fm.mu.RUnlock()
@@ -593,7 +755,7 @@ func (fm *FileManager) pasteFiles() {
 		for _, src := range sources {
 			name := filepath.Base(src)
 			dst := filepath.Join(dstDir, name)
-			if src == dst {
+			if src == dst || isPathInside(dst, src) {
 				dst = uniquePath(dst)
 			}
 			var err error
@@ -706,7 +868,30 @@ func (fm *FileManager) setupShortcuts() {
 
 func (fm *FileManager) setupKeyboard() {
 	fm.window.Canvas().SetOnTypedKey(func(e *fyne.KeyEvent) {
+		if e.Name == "Z" && !fm.shiftHeld {
+			fm.vi.Toggle()
+			fm.updateVIModeLabel()
+			fm.window.Canvas().Refresh(fm.window.Content())
+			return
+		}
+
+		if fm.handleVIKey(e) {
+			return
+		}
+
 		if e.Name == fyne.KeyEscape {
+			if fm.currentDialog != nil {
+				fm.dismissDialog()
+				return
+			}
+			if fm.cmdActive {
+				fm.hideCommand()
+				return
+			}
+			if fm.searchActive {
+				fm.hideSearch()
+				return
+			}
 			if fm.renamingIdx >= 0 {
 				fm.renamingIdx = -1
 				return
@@ -722,8 +907,10 @@ func (fm *FileManager) setupKeyboard() {
 			fm.openSelected()
 		case fyne.KeyBackspace:
 			fm.goUp()
-		case fyne.KeyF5:
-			fm.RefreshView()
+		case "Z":
+			if fm.shiftHeld {
+				fm.RefreshView()
+			}
 		}
 	})
 }
@@ -842,9 +1029,24 @@ func (fm *FileManager) showItemContextMenu(e *fyne.PointEvent) {
 }
 
 func (fm *FileManager) showError(msg string) {
-	dialog.ShowError(fmt.Errorf("%s", msg), fm.window)
+	fm.dismissDialog()
+	d := dialog.NewError(fmt.Errorf("%s", msg), fm.window)
+	fm.currentDialog = d
+	d.SetOnClosed(func() { fm.currentDialog = nil })
+	d.Show()
 }
 
 func (fm *FileManager) showInfo(msg string) {
-	dialog.ShowInformation("Info", msg, fm.window)
+	fm.dismissDialog()
+	d := dialog.NewInformation("Info", msg, fm.window)
+	fm.currentDialog = d
+	d.SetOnClosed(func() { fm.currentDialog = nil })
+	d.Show()
+}
+
+func (fm *FileManager) dismissDialog() {
+	if fm.currentDialog != nil {
+		fm.currentDialog.Hide()
+		fm.currentDialog = nil
+	}
 }

@@ -19,7 +19,7 @@ func (fm *FileManager) setupExternalDrop() {
 				src := uri.Path()
 				name := filepath.Base(src)
 				dst := filepath.Join(dstDir, name)
-				if src == dst {
+				if src == dst || isPathInside(dst, src) {
 					dst = uniquePath(dst)
 				}
 				err := copyPath(src, dst)
