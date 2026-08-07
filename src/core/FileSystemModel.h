@@ -72,6 +72,7 @@ public:
     Q_INVOKABLE QString fileNameAt(int row) const;
     Q_INVOKABLE bool isDirectoryAt(int row) const;
     Q_INVOKABLE qint64 sizeAt(int row) const;
+    Q_INVOKABLE int indexOfPath(const QString &path) const;
     Q_INVOKABLE void openIndex(int row);
 
 signals:

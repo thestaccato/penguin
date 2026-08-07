@@ -322,30 +322,27 @@ QString IconTheme::findIconInThemeDir(const QString &themePath, const QString &n
     static const QStringList suffixes = { QStringLiteral(".svg"), QStringLiteral(".png") };
     QDir themeDir(themePath);
 
-    struct Sized {
-        int distance;
-        QString name;
-    };
-
     // Separate top-level entries into size-like dirs ("16x16", "scalable")
     // and category-like dirs ("places", "actions").
-    QList<Sized> sized;
-    QStringList categories;
+    QStringList sizedDirs, categories;
     for (const QString &entry : themeDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-        const int w = parseIconSizeDir(entry);
-        if (w > 0)
-            sized.append({ qAbs(w - size), entry });
-        else if (entry == QStringLiteral("scalable"))
-            sized.append({ 0, entry });
+        if (parseIconSizeDir(entry) > 0 || entry == QStringLiteral("scalable"))
+            sizedDirs << entry;
         else
             categories << entry;
     }
-    std::sort(sized.begin(), sized.end(),
-              [](const Sized &a, const Sized &b) { return a.distance < b.distance; });
+
+    // Order size dirs so the artwork is never upscaled from a smaller
+    // per-size rendition: prefer the smallest dir that is >= the requested
+    // size (downscale), then the scalable master, then any smaller dirs
+    // (largest first). Per-size SVGs (e.g. Papirus 16/22/24/32/48/64/128)
+    // are hand-tuned for their resolution; blowing a 22px design up to 24px
+    // is what makes icons look soft next to Dolphin.
+    QStringList ordered = orderedIconDirs(sizedDirs, size);
 
     // Layout A: <size>|scalable/<category>/<name>.ext  (Papirus, hicolor, adwaita)
-    for (const Sized &s : sized) {
-        const QDir catRoot(themePath + QLatin1Char('/') + s.name);
+    for (const QString &sizeDir : ordered) {
+        const QDir catRoot(themePath + QLatin1Char('/') + sizeDir);
         for (const QString &category : catRoot.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
             for (const QString &suffix : suffixes) {
                 const QString file = QStringLiteral("%1/%2/%3%4")
@@ -360,20 +357,15 @@ QString IconTheme::findIconInThemeDir(const QString &themePath, const QString &n
     // icons placed directly in the category dir.
     for (const QString &category : categories) {
         const QDir sizeRoot(themePath + QLatin1Char('/') + category);
-        QList<Sized> sub;
+        QStringList sub;
         for (const QString &entry : sizeRoot.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-            const int w = parseIconSizeDir(entry);
-            if (w > 0)
-                sub.append({ qAbs(w - size), entry });
-            else if (entry == QStringLiteral("scalable"))
-                sub.append({ 0, entry });
+            if (parseIconSizeDir(entry) > 0 || entry == QStringLiteral("scalable"))
+                sub << entry;
         }
-        std::sort(sub.begin(), sub.end(),
-                  [](const Sized &a, const Sized &b) { return a.distance < b.distance; });
-        for (const Sized &s : sub) {
+        for (const QString &sizeDir : orderedIconDirs(sub, size)) {
             for (const QString &suffix : suffixes) {
                 const QString file = QStringLiteral("%1/%2/%3%4")
-                                         .arg(sizeRoot.absolutePath(), s.name, name, suffix);
+                                         .arg(sizeRoot.absolutePath(), sizeDir, name, suffix);
                 if (QFile::exists(file))
                     return file;
             }
@@ -387,6 +379,40 @@ QString IconTheme::findIconInThemeDir(const QString &themePath, const QString &n
     }
 
     return QString();
+}
+
+QStringList IconTheme::orderedIconDirs(const QStringList &entries, int size) const
+{
+    struct Sized {
+        int width;
+        QString name;
+    };
+    QList<Sized> sized;
+    QStringList scalable;
+    QStringList others;
+    for (const QString &entry : entries) {
+        const int w = parseIconSizeDir(entry);
+        if (entry == QStringLiteral("scalable")) {
+            scalable << entry;
+        } else if (w > 0) {
+            sized.append({ w, entry });
+        } else {
+            others << entry;
+        }
+    }
+    std::sort(sized.begin(), sized.end(),
+              [](const Sized &a, const Sized &b) { return a.width < b.width; });
+
+    QStringList result;
+    for (const Sized &s : sized) // downscale: smallest dir >= size first
+        if (s.width >= size)
+            result << s.name;
+    result << scalable; // scalable master: designed to be resized freely
+    for (auto it = sized.crbegin(); it != sized.crend(); ++it) // upscale: largest first
+        if (it->width < size)
+            result << it->name;
+    result << others;
+    return result;
 }
 
 QStringList IconTheme::systemIconRoots() const

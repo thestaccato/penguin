@@ -40,6 +40,8 @@ target_sources(penguin PRIVATE
     src/core/IconTheme.h
     src/core/FileSystemModel.cpp
     src/core/FileSystemModel.h
+    src/core/FileOperations.cpp
+    src/core/FileOperations.h
 )
 
 qt_add_resources(penguin "penguin-qml"
@@ -52,6 +54,14 @@ qt_add_resources(penguin "penguin-qml"
     assets/qml/components/StatusBar.qml
     assets/qml/components/Icon.qml
     assets/qml/components/SearchBar.qml
+    assets/qml/components/Toolbar.qml
+    assets/qml/components/SideBar.qml
+    assets/qml/components/PropertiesDialog.qml
+    assets/qml/components/TIconButton.qml
+    assets/qml/components/ModernMenu.qml
+    assets/qml/components/ModernMenuItem.qml
+    assets/qml/components/ModernMenuSeparator.qml
+    assets/qml/components/ModernScrollBar.qml
 )
 
 qt_add_resources(penguin "penguin-icons"
@@ -82,6 +92,20 @@ qt_add_resources(penguin "penguin-icons"
     assets/icons/default/add.svg
     assets/icons/default/sun.svg
     assets/icons/default/moon.svg
+    assets/icons/default/cut.svg
+    assets/icons/default/copy.svg
+    assets/icons/default/paste.svg
+    assets/icons/default/rename.svg
+    assets/icons/default/newfolder.svg
+    assets/icons/default/info.svg
+    assets/icons/default/desktop.svg
+    assets/icons/default/downloads.svg
+    assets/icons/default/menu.svg
+    assets/icons/default/sidepanel.svg
+    assets/icons/default/check.svg
+    assets/icons/default/minus.svg
+    assets/icons/default/link.svg
+    assets/icons/default/open.svg
 )
 
 target_link_libraries(penguin PRIVATE
@@ -107,7 +131,7 @@ enable_testing()
 add_test(NAME smoke COMMAND penguin --smoke-test)
 set_tests_properties(smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-# History/tab regression check (back/forward arrows + currentPage refresh).
+# History/nav regression check (back/forward arrows + currentPage refresh).
 # Only exists in debug builds (guarded by QT_DEBUG in main.cpp).
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_test(NAME nav COMMAND penguin --nav-test)

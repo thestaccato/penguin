@@ -140,6 +140,16 @@ qint64 FileSystemModel::sizeAt(int row) const
     return row >= 0 && row < m_visible.size() ? m_entries.at(m_visible.at(row)).size : 0;
 }
 
+int FileSystemModel::indexOfPath(const QString &path) const
+{
+    const QString cleaned = QDir::cleanPath(path);
+    for (int i = 0; i < m_visible.size(); ++i) {
+        if (m_entries.at(m_visible.at(i)).path == cleaned)
+            return i;
+    }
+    return -1;
+}
+
 void FileSystemModel::openIndex(int row)
 {
     if (row < 0 || row >= m_visible.size())

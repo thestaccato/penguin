@@ -4,9 +4,9 @@ import Penguin.Core
 
 /*
  * One tab's worth of browsing: owns a FileSystemModel and the file view.
- * The toolbar and status bar live in Main.qml and bind to the current
- * page's model, so every tab keeps independent state (path, view mode,
- * history, selection).
+ * The toolbar, sidebar and status bar live in Main.qml and bind to the
+ * current page's model, so every tab keeps independent state (path, view
+ * mode, history, selection).
  */
 Item {
     id: root
@@ -17,15 +17,22 @@ Item {
     property int backCount: 0
     property int forwardCount: 0
     property real zoom: 100
+    property bool renaming: false
+    property int selectionCount: 0
 
     signal titleChanged(title: string)
     signal fileOpened(path: string)
     signal currentChanged(row: int)
+    signal propertiesRequested(row: int)
+    signal backgroundMenuRequested(x: real, y: real)
+    signal messageRequested(text: string)
 
     readonly property var backStack: []
     readonly property var forwardStack: []
 
     readonly property alias model: fsModel
+
+    property string pendingRenamePath: ""
 
     FileSystemModel {
         id: fsModel
@@ -85,11 +92,65 @@ Item {
         return parts[parts.length - 1] !== "" ? parts[parts.length - 1] : fsModel.path
     }
 
+    // ---- File operations (driven by the window-level shortcuts) ------------
+    function createNewFolder() {
+        if (FileOps.busy)
+            return
+        const created = FileOps.newFolder(fsModel.path)
+        if (created === "") {
+            root.messageRequested("Could not create a new folder")
+            return
+        }
+        root.pendingRenamePath = created
+        fsModel.reload()
+    }
+
+    function paste() {
+        FileOps.pasteClipboard(root.path)
+    }
+
+    function copySelection() {
+        fileView.copySelection()
+    }
+
+    function cutSelection() {
+        fileView.cutSelection()
+    }
+
+    function deleteSelection() {
+        fileView.trashSelection()
+    }
+
+    function renameSelected() {
+        fileView.renameSelected()
+    }
+
+    function focusView() {
+        fileView.focusView()
+    }
+
     Connections {
         target: fsModel
         function onPathChanged() {
             root.path = fsModel.path
             root.titleChanged(root.tabTitle())
+        }
+        function onLoadingChanged() {
+            if (!fsModel.loading && root.pendingRenamePath !== "") {
+                const row = fsModel.indexOfPath(root.pendingRenamePath)
+                if (row >= 0)
+                    fileView.beginRename(row)
+                root.pendingRenamePath = ""
+            }
+        }
+    }
+
+    // Reload this tab's listing whenever any file operation finishes, so a
+    // copy/move/delete that touched the current directory shows up instantly.
+    Connections {
+        target: FileOps
+        function onFinished() {
+            fsModel.reload()
         }
     }
 
@@ -103,17 +164,14 @@ Item {
         onFolderActivated: (path) => root.navigate(path)
         onFileActivated: (path) => App.openPath(path)
         onCurrentChanged: (row) => root.currentChanged(row)
+        onPropertiesRequested: (row) => root.propertiesRequested(row)
+        onBackgroundMenuRequested: (x, y) => root.backgroundMenuRequested(x, y)
+        onMessageRequested: (text) => root.messageRequested(text)
+        onSelectionCountChanged: (count) => root.selectionCount = count
+        onRenamingChanged: root.renaming = fileView.renaming
     }
 
     function setZoom(size) {
-        root.zoom = Math.max(56, Math.min(144, size))
-    }
-
-    function focusView() {
-        fileView.focusView()
-    }
-
-    function focusAddressBar() {
-        window.focusAddressBar()
+        root.zoom = Math.max(56, Math.min(256, size))
     }
 }

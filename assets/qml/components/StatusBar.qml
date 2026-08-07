@@ -3,116 +3,107 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Penguin.Core
 
+/*
+ * Bottom status card: item count, live selection info, loading spinner and
+ * the current directory. Styled as a floating card to match the toolbar and
+ * sidebar.
+ */
 Rectangle {
     id: root
 
     property var model: null
     property string selectionInfo: ""
-    property bool canGoBack: false
-    property bool canGoForward: false
 
-    signal backRequested()
-    signal forwardRequested()
+    height: 34
+    color: Theme.surface
+    radius: 12
+    border.width: 1
+    border.color: Theme.border
+    clip: true
 
-    height: 30
-    color: Theme.background
-
+    // ---- Rounded-corner top highlight (like the sidebar/toolbar) -----------
     Rectangle {
         anchors.top: parent.top
-        width: parent.width
+        anchors.topMargin: -1
+        anchors.left: parent.left
+        anchors.leftMargin: 8
+        anchors.right: parent.right
+        anchors.rightMargin: 8
         height: 1
-        color: Theme.border
+        color: Qt.rgba(1, 1, 1, 0.5)
+        visible: !Theme.dark
     }
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 12
-        anchors.rightMargin: 12
-        spacing: 14
+        anchors.leftMargin: 14
+        anchors.rightMargin: 14
+        spacing: 10
 
-        Text {
-            text: {
-                const n = root.model ? root.model.count : 0
-                return n + (n === 1 ? " item" : " items")
+        // ---- Item count pill -----------------------------------------------
+        Rectangle {
+            height: 22
+            radius: 11
+            color: Theme.surfaceAlt
+            visible: root.model !== null
+            Layout.alignment: Qt.AlignVCenter
+            implicitWidth: countLabel.implicitWidth + 20
+
+            Text {
+                id: countLabel
+                text: {
+                    const n = root.model ? root.model.count : 0
+                    return n + (n === 1 ? " item" : " items")
+                }
+                color: Theme.secondaryText
+                font.pointSize: 9
+                font.bold: true
+                anchors.centerIn: parent
             }
-            color: Theme.secondaryText
-            font.pointSize: 10
         }
 
+        // ---- Selection info (accent) ---------------------------------------
         Text {
             text: root.selectionInfo
-            color: Theme.secondaryText
-            font.pointSize: 10
+            color: Theme.accent
+            font.pointSize: 9
+            font.bold: true
             visible: root.selectionInfo !== ""
             Layout.maximumWidth: 340
             elide: Text.ElideMiddle
+            Layout.alignment: Qt.AlignVCenter
         }
 
         Item { Layout.fillWidth: true }
 
+        // ---- Loading spinner ------------------------------------------------
         BusyIndicator {
             visible: root.model ? root.model.loading : false
             width: 14
             height: 14
             running: visible
+            Layout.alignment: Qt.AlignVCenter
+        }
+
+        // ---- Current directory ----------------------------------------------
+        Icon {
+            name: "folder"
+            size: 13
+            color: Theme.secondaryText
+            bundled: true
+            visible: root.model !== null
+            Layout.alignment: Qt.AlignVCenter
         }
 
         Text {
             text: root.model ? root.model.path : ""
             color: Theme.secondaryText
-            font.pointSize: 10
+            font.pointSize: 9
             elide: Text.ElideMiddle
-            Layout.maximumWidth: 300
-        }
-    }
-
-    // Navigation arrows, centered on the status bar.
-    Row {
-        anchors.centerIn: parent
-        spacing: 2
-
-        ToolButton {
-            width: 24
-            height: 24
-            enabled: root.canGoBack
-            onClicked: root.backRequested()
-            ToolTip.text: "Back"
-            ToolTip.visible: hovered
-
-            background: Rectangle {
-                radius: 6
-                color: parent.hovered ? Theme.hover : "transparent"
-            }
-            contentItem: Icon {
-                name: "back"
-                size: 14
-                color: Theme.secondaryText
-                bundled: true
-                anchors.centerIn: parent
-                opacity: parent.enabled ? 1 : 0.35
-            }
-        }
-
-        ToolButton {
-            width: 24
-            height: 24
-            enabled: root.canGoForward
-            onClicked: root.forwardRequested()
-            ToolTip.text: "Forward"
-            ToolTip.visible: hovered
-
-            background: Rectangle {
-                radius: 6
-                color: parent.hovered ? Theme.hover : "transparent"
-            }
-            contentItem: Icon {
-                name: "forward"
-                size: 14
-                color: Theme.secondaryText
-                bundled: true
-                anchors.centerIn: parent
-                opacity: parent.enabled ? 1 : 0.35
-            }
+            visible: root.model !== null
+            Layout.alignment: Qt.AlignVCenter
+            Layout.maximumWidth: 340
+            Layout.minimumWidth: 0
         }
     }
 }

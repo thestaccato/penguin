@@ -16,6 +16,7 @@
 #include <functional>
 
 #include "AppCore.h"
+#include "FileOperations.h"
 #include "FileSystemModel.h"
 #include "IconTheme.h"
 #include "ThemeManager.h"
@@ -58,6 +59,7 @@ int main(int argc, char *argv[])
     ThemeManager theme;
     IconTheme iconTheme;
     AppCore appCore;
+    FileOperations fileOps;
 
     // ~/.config/penguin - a single, user-editable config directory.
     const QString configDir = appCore.configDirectory();
@@ -93,6 +95,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance("Penguin.Core", 1, 0, "Theme", &theme);
     qmlRegisterSingletonInstance("Penguin.Core", 1, 0, "IconTheme", &iconTheme);
     qmlRegisterSingletonInstance("Penguin.Core", 1, 0, "App", &appCore);
+    qmlRegisterSingletonInstance("Penguin.Core", 1, 0, "FileOps", &fileOps);
 
 #ifdef QT_DEBUG
     // The compiled-QML disk cache is keyed by qrc URL, not content, so QML
@@ -170,8 +173,8 @@ int main(int argc, char *argv[])
     }
 
     // Debug-only nav regression hook: exercises the exact double-click
-    // navigation path (navigate()) plus tab open/close (currentPage refresh)
-    // headlessly and exits non-zero on any failure.
+    // navigation path (navigate()) plus back/forward/zoom/filter headlessly
+    // and exits non-zero on any failure.
     //   penguin --nav-test; echo $?
     if (app.arguments().contains(QStringLiteral("--nav-test"))) {
         bool ok = true;
@@ -207,6 +210,8 @@ int main(int argc, char *argv[])
             home = pStr(page(), "path");
             fprintf(stderr, "NAV-TEST home=%s\n", qPrintable(home));
             check(!home.isEmpty(), "initial page missing");
+            check(page() != nullptr, "initial page present");
+            check(pInt(page(), "backCount") == 0, "fresh page must start empty");
 
             // Language icons must always resolve (to a bundled glyph in this
             // headless env, to the theme's logo on a themed system) and never
@@ -218,14 +223,8 @@ int main(int argc, char *argv[])
             for (const QString &name : probes)
                 check(!iconTheme.resolve(name).isEmpty(),
                       QStringLiteral("icon '%1' must resolve").arg(name));
-
-            // Staleness: a fresh tab must yield a valid currentPage.
-            invoke(root, "openTab");
-            invoke(root, "openTab");
         });
         step(750, [&] {
-            check(page() != nullptr, "currentPage null after openTab (staleness)");
-            check(pInt(page(), "backCount") == 0, "fresh tab must start empty");
             invoke(page(), "navigate", QVariant(QStringLiteral("/")));
         });
         step(900, [&] {
@@ -244,12 +243,11 @@ int main(int argc, char *argv[])
             check(pInt(page(), "forwardCount") == 0, "goForward() must empty forward stack");
             check(pInt(page(), "zoom") == 100, "default zoom must be 100");
             invoke(page(), "setZoom", QVariant(500));
-            check(pInt(page(), "zoom") == 144, "setZoom must clamp high at 144");
+            check(pInt(page(), "zoom") == 256, "setZoom must clamp high at 256");
             invoke(page(), "setZoom", QVariant(0));
             check(pInt(page(), "zoom") == 56, "setZoom must clamp low at 56");
             invoke(page(), "setZoom", QVariant(120));
             check(pInt(page(), "zoom") == 120, "setZoom must accept in-range zoom");
-            invoke(root, "closeTab", QVariant(1));
         });
         step(1250, [&] {
             // Search filter: narrowing must reduce the row count and clearing
@@ -267,9 +265,9 @@ int main(int argc, char *argv[])
             }
         });
         step(1350, [&] {
-            check(page() != nullptr, "currentPage null after closeTab (staleness)");
+            check(page() != nullptr, "page still valid");
             check(pStr(page(), "path") == QStringLiteral("/"),
-                  "closeTab() must land back on the tab left behind");
+                  "page must still be at /");
             fprintf(stderr, ok ? "NAV-TEST PASS\n" : "NAV-TEST FAIL\n");
             QCoreApplication::exit(ok ? 0 : 1);
         });

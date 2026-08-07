@@ -74,6 +74,7 @@ private:
     QString findSystemIconFile(const QString &name, int size) const;
     QString findIconInThemeDir(const QString &themePath, const QString &name,
                                int size) const;
+    QStringList orderedIconDirs(const QStringList &entries, int size) const;
     QStringList systemIconRoots() const;
     QStringList inheritedThemes(const QString &themePath) const;
     static int parseIconSizeDir(const QString &dir);
